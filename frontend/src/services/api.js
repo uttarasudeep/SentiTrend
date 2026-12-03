@@ -1,6 +1,6 @@
 /**
  * SentiTrend API Service Layer
- * Abstracted interface supporting both Mock Data and Live Backend (api_server.py)
+ * Supports Mock Data and Live Backend (api_server.py)
  */
 
 import {
@@ -11,43 +11,65 @@ import {
   mockTopicSummary,
 } from '../data/mockData';
 
-// Configurable base URL and mock toggle
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
-let useMockData = import.meta.env.VITE_USE_MOCK !== 'false';
-let simulateError = false; // For error-state UI demonstrations
+// --------------------------------------------------
+// 1. Configuration
+// --------------------------------------------------
 
-/**
- * Toggle between Mock Mode and Live Backend at runtime
- */
+const BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+).replace(/\/+$/, '');
+
+let useMockData = import.meta.env.VITE_USE_MOCK === 'true';
+let simulateError = false;
+
+// --------------------------------------------------
+// 2. Mock Mode Controls
+// --------------------------------------------------
+
 export const setMockMode = (enabled) => {
   useMockData = enabled;
 };
 
 export const getMockMode = () => useMockData;
 
-/**
- * Toggle simulated error state for UI resilience testing
- */
 export const setSimulateError = (enabled) => {
   simulateError = enabled;
 };
 
 export const getSimulateError = () => simulateError;
 
-/**
- * Helper to simulate network latency for mock calls
- */
-const mockDelay = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
+// --------------------------------------------------
+// 3. Helpers
+// --------------------------------------------------
 
-/**
- * 1. Health Check
- * Corresponds to GET /health
- */
-export async function getHealth() {
+const mockDelay = (ms = 250) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const checkSimulatedError = (message) => {
   if (simulateError) {
-    await mockDelay(200);
-    throw new Error('Simulated network error: SentiTrend API server unreachable');
+    throw new Error(message);
   }
+};
+
+async function fetchJSON(path) {
+  const response = await fetch(`${BASE_URL}${path}`);
+
+  if (!response.ok) {
+    throw new Error(
+      `API request failed (${response.status} ${response.statusText}): ${path}`
+    );
+  }
+
+  return response.json();
+}
+
+// --------------------------------------------------
+// 4. Health Check
+// GET /health
+// --------------------------------------------------
+
+export async function getHealth() {
+  checkSimulatedError('SentiTrend API server unreachable');
 
   if (useMockData) {
     await mockDelay(150);
@@ -55,123 +77,171 @@ export async function getHealth() {
   }
 
   try {
-    const res = await fetch(`${BASE_URL}/health`);
-    if (!res.ok) throw new Error(`Health check failed with status ${res.status}`);
-    return await res.json();
-  } catch (err) {
-    throw new Error(`Failed to connect to SentiTrend backend: ${err.message}`);
+    return await fetchJSON('/health');
+  } catch (error) {
+    throw new Error(`Failed to connect to SentiTrend backend: ${error.message}`);
   }
 }
 
-/**
- * 2. Sentiment Summary
- * Corresponds to GET /api/sentiment/summary
- */
+// --------------------------------------------------
+// 5. Sentiment Summary
+// GET /api/sentiment/summary
+// --------------------------------------------------
+
 export async function getSentimentSummary() {
-  if (simulateError) {
-    await mockDelay(200);
-    throw new Error('Simulated network error: Could not retrieve sentiment summary');
-  }
+  checkSimulatedError('Could not retrieve sentiment summary');
 
   if (useMockData) {
     await mockDelay(200);
     return { ...mockSentimentSummary };
   }
 
-  const res = await fetch(`${BASE_URL}/api/sentiment/summary`);
-  if (!res.ok) throw new Error(`Summary API error: status ${res.status}`);
-  return await res.json();
+  return fetchJSON('/api/sentiment/summary');
 }
 
-/**
- * 3. Sentiment Trends
- * Corresponds to GET /api/sentiment/trends
- */
+// --------------------------------------------------
+// 6. General Sentiment Trends
+// GET /api/sentiment/trends
+// --------------------------------------------------
+
 export async function getSentimentTrends() {
-  if (simulateError) {
-    await mockDelay(200);
-    throw new Error('Simulated network error: Could not retrieve sentiment trends');
-  }
+  checkSimulatedError('Could not retrieve sentiment trends');
 
   if (useMockData) {
     await mockDelay(250);
     return { ...mockSentimentTrends };
   }
 
-  const res = await fetch(`${BASE_URL}/api/sentiment/trends`);
-  if (!res.ok) throw new Error(`Trends API error: status ${res.status}`);
-  return await res.json();
+  return fetchJSON('/api/sentiment/trends');
 }
 
-/**
- * 4. Topic Summary
- * Corresponds to GET /api/topics/summary
- */
-export async function getTopicSummary() {
-  if (simulateError) {
+// --------------------------------------------------
+// 7. Historical Sentiment
+// GET /api/sentiment/history?days=30
+// Reads historical sentiment data from the backend.
+// --------------------------------------------------
+
+export async function getSentimentHistory(days = 30) {
+  checkSimulatedError('Could not retrieve historical sentiment');
+
+  if (useMockData) {
     await mockDelay(200);
-    throw new Error('Simulated network error: Could not retrieve topic analytics');
+    return { ...mockSentimentTrends };
   }
+
+  const safeDays = Math.max(1, Math.min(365, Number(days) || 30));
+
+  return fetchJSON(
+    `/api/sentiment/history?days=${safeDays}`
+  );
+}
+
+// --------------------------------------------------
+// 8. Live Sentiment
+// GET /api/sentiment/live?hours=24
+// Reads live sentiment data from the backend.
+// --------------------------------------------------
+
+export async function getSentimentLive(hours = 24) {
+  checkSimulatedError('Could not retrieve live sentiment');
+
+  if (useMockData) {
+    await mockDelay(200);
+
+    return {
+      hours,
+      interval_minutes: 5,
+      trends: [],
+    };
+  }
+
+  const safeHours = Math.max(1, Math.min(168, Number(hours) || 24));
+
+  return fetchJSON(
+    `/api/sentiment/live?hours=${safeHours}`
+  );
+}
+
+// --------------------------------------------------
+// 9. Topic Summary
+// GET /api/topics/summary
+// --------------------------------------------------
+
+export async function getTopicSummary() {
+  checkSimulatedError('Could not retrieve topic analytics');
 
   if (useMockData) {
     await mockDelay(250);
     return { ...mockTopicSummary };
   }
 
-  const res = await fetch(`${BASE_URL}/api/topics/summary`);
-  if (!res.ok) throw new Error(`Topic summary API error: status ${res.status}`);
-  return await res.json();
+  return fetchJSON('/api/topics/summary');
 }
 
-/**
- * 5. Recent Posts with Filtering & Pagination
- * Corresponds to GET /api/posts?limit={limit}&offset={offset}&sentiment={sentiment}&topic={topic}
- */
-export async function getPosts({ limit = 10, offset = 0, sentiment = null, topic = null } = {}) {
-  if (simulateError) {
-    await mockDelay(200);
-    throw new Error('Simulated network error: Could not fetch post stream');
-  }
+// --------------------------------------------------
+// 10. Recent Posts
+// GET /api/posts
+// --------------------------------------------------
 
+export async function getPosts({
+  limit = 10,
+  offset = 0,
+  sentiment = null,
+  topic = null,
+} = {}) {
+  checkSimulatedError('Could not fetch post stream');
+
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 10));
+  const safeOffset = Math.max(0, Number(offset) || 0);
+
+  // Mock mode
   if (useMockData) {
     await mockDelay(300);
 
-    // Apply filtering matching api_server.py logic
     let filtered = [...mockPosts];
 
     if (sentiment && sentiment !== 'All') {
       filtered = filtered.filter(
-        (p) => p.sentiment.toLowerCase() === sentiment.toLowerCase()
+        (post) =>
+          post.sentiment?.toLowerCase() === sentiment.toLowerCase()
       );
     }
 
     if (topic && topic !== 'All') {
       filtered = filtered.filter(
-        (p) => p.topic.toLowerCase() === topic.toLowerCase()
+        (post) =>
+          post.topic?.toLowerCase() === topic.toLowerCase()
       );
     }
 
     const totalFiltered = filtered.length;
-    const page = filtered.slice(offset, offset + limit);
+    const page = filtered.slice(
+      safeOffset,
+      safeOffset + safeLimit
+    );
 
     return {
       count: page.length,
       total_filtered: totalFiltered,
-      limit,
-      offset,
+      limit: safeLimit,
+      offset: safeOffset,
       posts: page,
     };
   }
 
-  // Live Backend Call
-  const params = new URLSearchParams();
-  if (limit) params.append('limit', limit);
-  if (offset !== undefined) params.append('offset', offset);
-  if (sentiment && sentiment !== 'All') params.append('sentiment', sentiment);
-  if (topic && topic !== 'All') params.append('topic', topic);
+  // Live backend mode
+  const params = new URLSearchParams({
+    limit: String(safeLimit),
+    offset: String(safeOffset),
+  });
 
-  const url = `${BASE_URL}/api/posts?${params.toString()}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Posts API error: status ${res.status}`);
-  return await res.json();
+  if (sentiment && sentiment !== 'All') {
+    params.set('sentiment', sentiment);
+  }
+
+  if (topic && topic !== 'All') {
+    params.set('topic', topic);
+  }
+
+  return fetchJSON(`/api/posts?${params.toString()}`);
 }
